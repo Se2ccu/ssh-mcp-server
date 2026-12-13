@@ -689,6 +689,18 @@ npx -y @fangjunjie/ssh-mcp-server \
 - **令牌**：设置了 `--http-token` 后，首次访问用 `/?token=<token>` 换取 HttpOnly Cookie，之后正常浏览；API 同时接受 `Authorization: Bearer <token>`。
 - **路径**：MCP 端点与页面同端口不同路径（`--http-path` 默认 `/mcp`，`--web-path` 默认 `/`），两者不能相同；想放在 `/console` 下就传 `--web-path /console`。
 
+手工启动（不依赖 systemd）：
+
+```bash
+scripts/console.sh start          # 后台启动，默认 127.0.0.1:3000，日志在 /tmp/ssh-mcp-console.log
+scripts/console.sh status         # 看是否在跑、是否健康
+scripts/console.sh logs           # 跟踪日志
+scripts/console.sh stop           # 停止
+scripts/console.sh fg --port 3001 # 前台运行，方便调试
+```
+
+脚本会自动判断 `src/`、`web/` 是否比 `build/` 新并先执行 `npm run build`；端口、配置、pid/日志路径都可用参数或环境变量覆盖（`--help` 查看）。
+
 `--web` 会自动把传输方式切到 `http`（控制台需要 HTTP 监听器，stdio 模式下不会启动）。由于页面本身就能执行远程命令，请像对待 MCP 端点一样对待它：绑定 `127.0.0.1`、设置令牌，或放在带认证的反向代理后面。
 
 ### ⚙️ 命令行选项参考

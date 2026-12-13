@@ -683,6 +683,18 @@ What the page gives you:
 - **Token** — with `--http-token`, open `/?token=<token>` once to exchange it for an HttpOnly cookie, or call the API with `Authorization: Bearer <token>`.
 - **Paths** — the MCP endpoint and the console share a port but not a path (`--http-path` defaults to `/mcp`, `--web-path` to `/`); they cannot be the same, and `--web-path /console` moves the console under a prefix.
 
+Run it manually without systemd:
+
+```bash
+scripts/console.sh start          # background on 127.0.0.1:3000, logs in /tmp/ssh-mcp-console.log
+scripts/console.sh status         # running? healthy?
+scripts/console.sh logs           # follow the log
+scripts/console.sh stop
+scripts/console.sh fg --port 3001 # foreground, handy while debugging
+```
+
+The script rebuilds when `src/` or `web/` is newer than `build/`, and accepts flags or environment variables for port, config, pid and log paths (`--help`).
+
 `--web` implies `--mcp-transport http`, because the console needs the HTTP listener. Treat the page like the MCP endpoint: bind `127.0.0.1`, set a token, or put it behind an authenticating reverse proxy.
 
 ### ⚙️ Command Line Options Reference

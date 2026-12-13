@@ -26,3 +26,6 @@ docs
 
 # codex
 .codex/
+
+# 本地部署配置（可能包含真实主机与密钥路径）
+servers.json
