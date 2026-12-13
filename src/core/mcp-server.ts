@@ -155,6 +155,7 @@ export class SshMcpServer {
         parsedArgs.http,
         () => this.createMcpServer(),
         parsedArgs.web,
+        parsedArgs.configFile,
       );
       const endpoint = await this.httpServer.listen();
       Logger.log(`MCP HTTP server listening on ${endpoint}`);

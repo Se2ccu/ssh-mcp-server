@@ -677,6 +677,7 @@ npx -y @fangjunjie/ssh-mcp-server \
 What the page gives you:
 
 - **Device inventory** from `--config-file` / `--ssh` / `--host`, with connection state, transport mode, and whether a command whitelist is active.
+- **Add / edit / delete devices** — when started with `--config-file`, the console writes changes straight back to that JSON file and reloads the connection map, so a new device is usable immediately. With `--ssh` / `--host` the inventory is read-only, keeping one source of truth.
 - **System status** collected after connecting: hostname, OS, kernel, uptime, IPs, CPU, memory, and disk.
 - **Command execution** subject to the server's whitelist/blacklist and timeouts, returning exit code, duration, and output (`Ctrl` + `Enter` to run).
 - **Execution history** kept in process memory (last 200 entries; 20 per device in the UI) with full output on click.

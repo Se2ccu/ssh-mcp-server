@@ -8,6 +8,7 @@ import type { HttpListenConfig, WebConsoleConfig } from "../models/types.js";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { Logger } from "../utils/logger.js";
 import { toToolError } from "../utils/tool-error.js";
+import { DeviceStore, DeviceStoreError, type DevicePayload } from "./device-store.js";
 import { ExecHistory } from "./history.js";
 
 const COOKIE_NAME = "ssh_mcp_token";
@@ -42,6 +43,8 @@ export interface WebConsoleOptions {
   config: WebConsoleConfig;
   http: HttpListenConfig;
   allowedHosts?: string[];
+  /** Absolute path of --config-file; when present the console may write devices. */
+  configFile?: string;
 }
 
 interface ExecBody {
@@ -108,8 +111,11 @@ export class WebConsole {
   private readonly history = new ExecHistory(HISTORY_SIZE);
   private readonly startedAt = Date.now();
   private readonly assetRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
+  private readonly devices: DeviceStore;
 
-  constructor(private readonly options: WebConsoleOptions) {}
+  constructor(private readonly options: WebConsoleOptions) {
+    this.devices = new DeviceStore(options.configFile);
+  }
 
   public get path(): string {
     return this.options.config.path;
@@ -164,6 +170,8 @@ export class WebConsole {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof BadRequestError) {
         this.writeJson(res, 400, { error: message });
+      } else if (error instanceof DeviceStoreError) {
+        this.writeJson(res, error.statusCode, { error: message });
       } else {
         Logger.log(`Web console request failed: ${message}`, "error");
         this.writeJson(res, 500, { error: "internal error" });
@@ -179,17 +187,23 @@ export class WebConsole {
     url: URL,
     relative: string,
   ): Promise<void> {
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      if (req.method === "POST" && relative.startsWith("/api/")) {
+    if (relative.startsWith("/api/")) {
+      if (req.method === "GET" || req.method === "HEAD") {
+        await this.routeApiGet(res, url, relative);
+      } else if (req.method === "POST") {
         await this.routeApiPost(req, res, relative);
-        return;
+      } else if (req.method === "PUT" || req.method === "PATCH") {
+        await this.updateDevice(req, res, relative);
+      } else if (req.method === "DELETE") {
+        await this.removeDevice(res, relative);
+      } else {
+        this.writeJson(res, 405, { error: "method not allowed" });
       }
-      this.writeJson(res, 405, { error: "method not allowed" });
       return;
     }
 
-    if (relative.startsWith("/api/")) {
-      await this.routeApiGet(res, url, relative);
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      this.writeJson(res, 405, { error: "method not allowed" });
       return;
     }
 
@@ -208,6 +222,7 @@ export class WebConsole {
         version: SERVER_CONFIG.version,
         uptimeMs: Date.now() - this.startedAt,
         mcpPath: this.options.http.path,
+        editable: this.devices.writable,
         servers: {
           total: servers.length,
           connected: servers.filter((server) => server.connected).length,
@@ -217,7 +232,10 @@ export class WebConsole {
     }
 
     if (relative === "/api/servers") {
-      this.writeJson(res, 200, { servers: manager.getAllServerInfos().map((server) => this.describeServer(server)) });
+      this.writeJson(res, 200, {
+        editable: this.devices.writable,
+        servers: manager.getAllServerInfos().map((server) => this.describeServer(server)),
+      });
       return;
     }
 
@@ -267,6 +285,13 @@ export class WebConsole {
   private async routeApiPost(req: IncomingMessage, res: ServerResponse, relative: string): Promise<void> {
     const manager = SSHConnectionManager.getInstance();
     const segments = this.segments(relative);
+
+    if (relative === "/api/servers") {
+      const body = await this.readJson(req);
+      const created = this.devices.create((body ?? {}) as DevicePayload);
+      this.writeJson(res, 201, created);
+      return;
+    }
 
     if (segments[1] !== "servers" || segments.length !== 4) {
       this.writeJson(res, 404, { error: `unknown api route: ${relative}` });
@@ -398,6 +423,32 @@ export class WebConsole {
     });
   }
 
+  private async updateDevice(
+    req: IncomingMessage,
+    res: ServerResponse,
+    relative: string,
+  ): Promise<void> {
+    const segments = this.segments(relative);
+    if (segments[1] !== "servers" || segments.length !== 3) {
+      this.writeJson(res, 404, { error: `unknown api route: ${relative}` });
+      return;
+    }
+
+    const body = await this.readJson(req);
+    const updated = this.devices.update(segments[2], (body ?? {}) as DevicePayload);
+    this.writeJson(res, 200, updated);
+  }
+
+  private async removeDevice(res: ServerResponse, relative: string): Promise<void> {
+    const segments = this.segments(relative);
+    if (segments[1] !== "servers" || segments.length !== 3) {
+      this.writeJson(res, 404, { error: `unknown api route: ${relative}` });
+      return;
+    }
+
+    this.writeJson(res, 200, this.devices.remove(segments[2]));
+  }
+
   private describeServer(server: ReturnType<SSHConnectionManager["getAllServerInfos"]>[number]) {
     const config = SSHConnectionManager.getInstance().getConfig(server.name);
     return {
@@ -408,6 +459,9 @@ export class WebConsole {
       connected: server.connected,
       transportMode: config.transportMode ?? "exec",
       proxy: Boolean(config.proxy || config.socksProxy),
+      authType: config.agent ? "agent" : config.privateKey ? "key" : "password",
+      commandWhitelist: config.commandWhitelist ?? [],
+      allowedRemotePaths: config.allowedRemotePaths ?? [],
       restricted: Boolean(config.commandWhitelist && config.commandWhitelist.length > 0),
       status: server.status ?? null,
     };

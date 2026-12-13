@@ -337,3 +337,90 @@ pre.out.muted { color: var(--muted); }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
   .exec-bar { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------ device CRUD */
+input[type="text"], input[type="password"], select {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  outline: none;
+}
+input[type="text"]:focus, input[type="password"]:focus, select:focus { border-color: var(--accent-dim); }
+input:disabled { opacity: .55; cursor: not-allowed; }
+
+#btn-add { width: 100%; }
+
+.server-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.server:hover .server-actions,
+.server.active .server-actions { opacity: 1; }
+
+.tag.action {
+  cursor: pointer;
+  color: var(--text);
+  background: #232a36;
+}
+.tag.action:hover { border-color: var(--accent); }
+.tag.action.danger:hover { border-color: #6a3239; color: var(--err); }
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 11, .72);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh 16px;
+  z-index: 20;
+  overflow-y: auto;
+}
+.backdrop[hidden] { display: none; }
+
+.modal {
+  width: min(640px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+.modal-body {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 1fr;
+}
+.modal-body .full { grid-column: 1 / -1; }
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--border);
+}
+.form-error {
+  grid-column: 1 / -1;
+  color: var(--err);
+  font-size: 13px;
+  display: none;
+}
+.form-error.show { display: block; }
+
+@media (max-width: 900px) {
+  .modal-body { grid-template-columns: 1fr; }
+}

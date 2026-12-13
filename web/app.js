@@ -2,9 +2,13 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   servers: [],
+  editable: false,
   selectedName: null,
   history: [],
+  editingName: null,
 };
+
+const AUTH_LABEL = { password: "密码", key: "私钥", agent: "SSH Agent" };
 
 // ------------------------------------------------------------------ helpers
 
@@ -65,6 +69,7 @@ function statusDot(server) {
 async function loadHealth() {
   try {
     const health = await api("api/health");
+    state.editable = health.editable === true;
     $("version").textContent = `v${health.version}`;
     $("mcp-path").textContent = health.mcpPath;
     $("health-text").textContent = `服务在线 · ${health.servers.connected}/${health.servers.total} 已连接`;
@@ -79,9 +84,12 @@ async function loadHealth() {
 async function loadServers({ keepSelection = true } = {}) {
   const payload = await api("api/servers");
   state.servers = payload.servers;
+  state.editable = payload.editable === true;
 
   $("server-count").textContent = `${state.servers.length} 台`;
   $("connected-count").textContent = `${state.servers.filter((s) => s.connected).length} 已连接`;
+  $("btn-add").hidden = !state.editable;
+  $("readonly-hint").hidden = state.editable;
 
   if (!keepSelection || !state.servers.some((server) => server.name === state.selectedName)) {
     state.selectedName = state.servers[0]?.name ?? null;
@@ -121,19 +129,17 @@ function renderList() {
 
   const visible = state.servers.filter((server) => {
     if (!query) return true;
-    return [server.name, server.host, server.username]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
+    return [server.name, server.host, server.username].join(" ").toLowerCase().includes(query);
   });
 
   const nothing = visible.length === 0;
   $("list-empty").hidden = !nothing;
   if (nothing) {
-    $("list-empty").innerHTML =
-      state.servers.length === 0
-        ? '没有可用的服务器。<br />用 <code>--config-file</code>、<code>--ssh</code> 或 <code>--host</code> 配置后重启服务。'
-        : "没有匹配的服务器。";
+    $("list-empty").innerHTML = state.servers.length === 0
+      ? (state.editable
+          ? '还没有设备。点上面的「+ 添加设备」登记第一台 SSH 主机。'
+          : '没有可用的服务器。<br />用 <code>--config-file</code>、<code>--ssh</code> 或 <code>--host</code> 配置后重启服务。')
+      : "没有匹配的设备。";
   }
 
   for (const server of visible) {
@@ -156,7 +162,7 @@ function renderList() {
     const foot = document.createElement("div");
     foot.className = "server-foot";
     for (const [text, cls] of [
-      [server.transportMode, ""],
+      [AUTH_LABEL[server.authType] ?? server.authType, ""],
       [server.restricted ? "白名单" : "不限命令", server.restricted ? "" : "warn"],
       [server.proxy ? "代理" : null, ""],
     ]) {
@@ -165,6 +171,30 @@ function renderList() {
       tag.className = `tag ${cls}`.trim();
       tag.textContent = text;
       foot.append(tag);
+    }
+
+    if (state.editable) {
+      const actions = document.createElement("div");
+      actions.className = "server-actions";
+
+      const edit = document.createElement("span");
+      edit.className = "tag action";
+      edit.textContent = "编辑";
+      edit.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openDeviceModal(server);
+      });
+
+      const remove = document.createElement("span");
+      remove.className = "tag action danger";
+      remove.textContent = "删除";
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        deleteDevice(server);
+      });
+
+      actions.append(edit, remove);
+      foot.append(actions);
     }
 
     item.append(top, addr, foot);
@@ -308,6 +338,134 @@ function renderConsole(result) {
   };
 }
 
+// ---------------------------------------------------------------- device form
+
+function authFieldsVisibility() {
+  const auth = $("f-auth").value;
+  $("group-password").style.display = auth === "password" ? "" : "none";
+  $("group-key").style.display = auth === "key" ? "" : "none";
+}
+
+function openDeviceModal(server = null) {
+  state.editingName = server?.name ?? null;
+  $("modal-title").textContent = server ? `编辑设备 · ${server.name}` : "添加设备";
+  $("f-name").value = server?.name ?? "";
+  $("f-name").disabled = Boolean(server);
+  $("f-host").value = server?.host ?? "";
+  $("f-port").value = server?.port ?? 22;
+  $("f-user").value = server?.username ?? "";
+  $("f-auth").value = server?.authType ?? "password";
+  $("f-password").value = "";
+  $("f-password").placeholder = server?.authType === "password" ? "留空表示不修改" : "登录密码";
+  $("f-keypath").value = "";
+  $("f-keypath").placeholder = server?.authType === "key" ? "留空表示沿用当前私钥" : "~/.ssh/id_ed25519";
+  $("f-key").value = "";
+  $("f-passphrase").value = "";
+  $("f-whitelist").value = (server?.commandWhitelist ?? []).join(",");
+  $("f-remote-paths").value = (server?.allowedRemotePaths ?? []).join(",");
+  $("form-error").classList.remove("show");
+  $("form-error").textContent = "";
+  authFieldsVisibility();
+  $("modal").hidden = false;
+  setTimeout(() => (server ? $("f-host") : $("f-name")).focus(), 30);
+}
+
+function closeDeviceModal() {
+  $("modal").hidden = true;
+  state.editingName = null;
+}
+
+function showFormError(message) {
+  const node = $("form-error");
+  node.textContent = message;
+  node.classList.add("show");
+}
+
+function splitList(value) {
+  return value
+    .split(/[,\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+async function submitDeviceForm(event) {
+  event.preventDefault();
+
+  const authType = $("f-auth").value;
+  const payload = {
+    host: $("f-host").value.trim(),
+    port: Number($("f-port").value) || 22,
+    username: $("f-user").value.trim(),
+    authType,
+    commandWhitelist: splitList($("f-whitelist").value),
+    allowedRemotePaths: splitList($("f-remote-paths").value),
+  };
+  if (!state.editingName) {
+    payload.name = $("f-name").value.trim();
+  }
+  if (!payload.host || !payload.username || (!state.editingName && !payload.name)) {
+    showFormError("名称、主机、用户名都是必填项");
+    return;
+  }
+
+  if (authType === "password") {
+    const password = $("f-password").value;
+    if (password) payload.password = password;
+    if (!state.editingName && !password) {
+      showFormError("密码认证需要填写密码");
+      return;
+    }
+  } else if (authType === "key") {
+    const keyPath = $("f-keypath").value.trim();
+    const key = $("f-key").value.trim();
+    const passphrase = $("f-passphrase").value;
+    if (keyPath) payload.privateKeyPath = keyPath;
+    if (key) payload.privateKey = key;
+    if (passphrase) payload.passphrase = passphrase;
+    if (!state.editingName && !keyPath && !key) {
+      showFormError("私钥认证需要填写私钥路径或粘贴私钥内容");
+      return;
+    }
+  }
+
+  const saveButton = $("btn-save");
+  saveButton.disabled = true;
+  try {
+    if (state.editingName) {
+      await api(`api/servers/${encodeURIComponent(state.editingName)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      toast("设备已更新", "ok");
+      closeDeviceModal();
+    } else {
+      const created = await api("api/servers", { method: "POST", body: JSON.stringify(payload) });
+      state.selectedName = created.name;
+      toast("设备已添加", "ok");
+      closeDeviceModal();
+    }
+    await loadServers();
+  } catch (error) {
+    showFormError(error.message);
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
+async function deleteDevice(server) {
+  if (!confirm(`确定删除设备「${server.name}」？该操作会写回配置文件，不可恢复。`)) {
+    return;
+  }
+  try {
+    await api(`api/servers/${encodeURIComponent(server.name)}`, { method: "DELETE" });
+    toast("设备已删除", "ok");
+    $("console").hidden = true;
+    await loadServers({ keepSelection: false });
+  } catch (error) {
+    toast(error.message, "err");
+  }
+}
+
 // ------------------------------------------------------------------ actions
 
 async function runTest() {
@@ -327,7 +485,6 @@ async function runTest() {
     }
 
     await loadServers();
-    // Status probes are collected right after the session comes up.
     setTimeout(() => loadServers().catch(() => {}), 1500);
   } catch (error) {
     toast(error.message, "err");
@@ -384,6 +541,13 @@ $("btn-refresh").addEventListener("click", async () => {
     toast(error.message, "err");
   }
 });
+$("btn-add").addEventListener("click", () => openDeviceModal());
+$("btn-cancel").addEventListener("click", closeDeviceModal);
+$("modal").addEventListener("click", (event) => {
+  if (event.target === $("modal")) closeDeviceModal();
+});
+$("f-auth").addEventListener("change", authFieldsVisibility);
+$("device-form").addEventListener("submit", submitDeviceForm);
 $("btn-test").addEventListener("click", runTest);
 $("btn-exec").addEventListener("click", runExec);
 $("exec-cmd").addEventListener("keydown", (event) => {
@@ -391,6 +555,9 @@ $("exec-cmd").addEventListener("keydown", (event) => {
     event.preventDefault();
     runExec();
   }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("modal").hidden) closeDeviceModal();
 });
 
 (async function boot() {

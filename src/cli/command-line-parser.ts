@@ -210,10 +210,12 @@ export class CommandLineParser {
     });
 
     const configMap: SshConnectionConfigMap = {};
+    let configFile: string | undefined;
 
     // Priority 1: Load from config file if specified
     if (values["config-file"]) {
       const configFilePath = path.resolve(values["config-file"]);
+      configFile = configFilePath;
       if (!fs.existsSync(configFilePath)) {
         throw new Error(`Config file not found: ${configFilePath}`);
       }
@@ -249,7 +251,9 @@ export class CommandLineParser {
     }
 
     // Priority 2: Parse --ssh parameters (only if no config file was loaded)
-    if (Object.keys(configMap).length === 0) {
+    // An explicitly empty config file is a valid state: the console can then
+    // add the first device through the API.
+    if (!configFile && Object.keys(configMap).length === 0) {
       const sshParams: string[] = Array.isArray(values.ssh)
         ? values.ssh
         : values.ssh
@@ -284,7 +288,7 @@ export class CommandLineParser {
 
     // Priority 3: Compatible with single connection legacy parameters.
     // --host 支持逗号分隔多值：单值保持既有单主机行为不变（连接名"default"）；多值进入多连接模式，每个值作为独立连接，连接名为该值本身。每个值独立套用既有合并规则：命中 SSH config 别名则合并其 HostName/Port/User/IdentityFile，CLI 参数逐字段覆盖。
-    if (Object.keys(configMap).length === 0) {
+    if (!configFile && Object.keys(configMap).length === 0) {
       const hostRaw = values.host || positionals[0];
 
       // 拆分逗号分隔的多值（单值不含逗号时 hosts 长度为 1，走原路径）
@@ -555,6 +559,7 @@ export class CommandLineParser {
       mcpTransport,
       http,
       web,
+      configFile,
     };
   }
 
@@ -592,7 +597,7 @@ export class CommandLineParser {
    * Normalize SSH config object to ensure proper types and structure
    * @private
    */
-  private static normalizeConfig(config: any): SSHConfig {
+  public static normalizeConfig(config: any): SSHConfig {
     const port = typeof config.port === "number"
       ? config.port
       : parseInt(config.port, 10);

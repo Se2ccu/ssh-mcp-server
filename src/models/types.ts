@@ -125,4 +125,6 @@ export interface ParsedArgs {
   mcpTransport: McpTransport;
   http: HttpListenConfig;
   web: WebConsoleConfig;
+  /** Absolute path of --config-file, when the console is allowed to write it. */
+  configFile?: string;
 }

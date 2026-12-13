@@ -98,6 +98,7 @@ export class McpHttpServer {
     private readonly config: HttpListenConfig,
     private readonly createMcpServer: () => McpServer,
     private readonly webConfig?: WebConsoleConfig,
+    private readonly configFile?: string,
   ) {}
 
   async listen(): Promise<string> {
@@ -130,6 +131,7 @@ export class McpHttpServer {
             config: this.webConfig,
             http: this.config,
             allowedHosts: this.allowedHosts,
+            configFile: this.configFile,
           });
         }
         resolve();

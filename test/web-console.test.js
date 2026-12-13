@@ -107,9 +107,13 @@ async function startFakeSshd() {
   };
 }
 
-function writeConfig(port, extra = {}) {
+function writeConfig(port, extra = {}, { empty = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-web-"));
   const configPath = path.join(dir, "config.json");
+  if (empty) {
+    fs.writeFileSync(configPath, "{}\n");
+    return { dir, configPath };
+  }
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -127,14 +131,31 @@ function writeConfig(port, extra = {}) {
   return { dir, configPath };
 }
 
-async function startConsole({ extraArgs = [], extraConfig = {} } = {}) {
+async function startConsole({ extraArgs = [], extraConfig = {}, configFile = true, emptyConfig = false } = {}) {
   const sshd = await startFakeSshd();
-  const { dir, configPath } = writeConfig(sshd.port, extraConfig);
+  const { dir, configPath } = writeConfig(sshd.port, extraConfig, { empty: emptyConfig });
+  // Without a config file the devices come from --ssh, which the console must
+  // treat as read-only.
+  const sourceArgs = configFile
+    ? ["--config-file", configPath]
+    : [
+        "--ssh",
+        JSON.stringify({
+          name: "lab",
+          host: "127.0.0.1",
+          port: sshd.port,
+          username: "test",
+          password: "test-password",
+          commandWhitelist: [".*"],
+          connectionTimeoutMs: 5000,
+          ...extraConfig,
+        }),
+      ];
   const child = spawn(
     process.execPath,
     [
       entrypoint,
-      "--config-file", configPath,
+      ...sourceArgs,
       "--http-port", "0",
       "--http-host", "127.0.0.1",
       "--web",
@@ -158,6 +179,7 @@ async function startConsole({ extraArgs = [], extraConfig = {} } = {}) {
     child,
     sshd,
     dir,
+    configPath,
     mcpEndpoint,
     consoleBase,
     stderr: () => stderr,
@@ -183,6 +205,34 @@ async function getJson(url, headers = {}) {
     json = undefined;
   }
   return { status: response.status, text, json, headers: response.headers };
+}
+
+async function putJson(url, body, headers = {}) {
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: response.status, text, json };
+}
+
+async function httpDelete(url, headers = {}) {
+  const response = await fetch(url, { method: "DELETE", headers });
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: response.status, text, json };
 }
 
 async function postJson(url, body, headers = {}) {
@@ -337,6 +387,219 @@ describe("console output helpers", () => {
       output: "echo [exit code] 2",
       exitCode: null,
     });
+  });
+});
+
+
+describe("web console device CRUD", () => {
+  let ctx;
+
+  before(async () => {
+    ctx = await startConsole();
+  });
+
+  after(async () => {
+    await ctx?.stop();
+  });
+
+  function readConfig() {
+    return JSON.parse(fs.readFileSync(ctx.configPath, "utf8"));
+  }
+
+  it("creates a device and persists it to the config file", async () => {
+    const created = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "edge-02",
+      host: "127.0.0.1",
+      port: ctx.sshd.port,
+      username: "test",
+      authType: "password",
+      password: "test-password",
+      commandWhitelist: [".*"],
+      allowedRemotePaths: ["/var/log"],
+    });
+
+    assert.equal(created.status, 201, created.text);
+    assert.equal(created.json.name, "edge-02");
+    assert.equal(created.json.authType, "password");
+
+    const onDisk = readConfig();
+    assert.equal(onDisk["edge-02"].host, "127.0.0.1");
+    assert.equal(onDisk["edge-02"].username, "test");
+    assert.deepEqual(onDisk["edge-02"].commandWhitelist, [".*"]);
+
+    const listed = await getJson(`${ctx.consoleBase}/api/servers`);
+    assert.equal(listed.json.servers.length, 2);
+    assert.ok(!listed.text.includes("test-password"));
+  });
+
+  it("lets the new device execute commands right away", async () => {
+    const exec = await postJson(`${ctx.consoleBase}/api/servers/edge-02/exec`, {
+      command: "uname -a",
+    });
+    assert.equal(exec.status, 200, exec.text);
+    assert.equal(exec.json.ok, true);
+    assert.match(exec.json.output, /ran:/);
+  });
+
+  it("updates a device in place", async () => {
+    const updated = await putJson(`${ctx.consoleBase}/api/servers/edge-02`, {
+      host: "127.0.0.2",
+      port: 2222,
+    });
+    assert.equal(updated.status, 200, updated.text);
+
+    const onDisk = readConfig();
+    assert.equal(onDisk["edge-02"].host, "127.0.0.2");
+    assert.equal(onDisk["edge-02"].port, 2222);
+    // Fields that were not sent keep their previous value.
+    assert.equal(onDisk["edge-02"].username, "test");
+    assert.deepEqual(onDisk["edge-02"].commandWhitelist, [".*"]);
+  });
+
+  it("clears the command whitelist when an empty list is sent", async () => {
+    const updated = await putJson(`${ctx.consoleBase}/api/servers/edge-02`, {
+      commandWhitelist: [],
+    });
+    assert.equal(updated.status, 200, updated.text);
+    assert.deepEqual(readConfig()["edge-02"].commandWhitelist, []);
+  });
+
+  it("rejects duplicate names and invalid payloads", async () => {
+    const duplicate = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "edge-02",
+      host: "127.0.0.1",
+      username: "test",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(duplicate.status, 409, duplicate.text);
+
+    const missingHost = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "broken",
+      username: "test",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(missingHost.status, 400, missingHost.text);
+
+    const badRegex = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "broken",
+      host: "127.0.0.1",
+      username: "test",
+      authType: "password",
+      password: "x",
+      commandWhitelist: ["(unclosed"],
+    });
+    assert.equal(badRegex.status, 400, badRegex.text);
+
+    const badName = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "../evil",
+      host: "127.0.0.1",
+      username: "test",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(badName.status, 400, badName.text);
+
+    const unknown = await putJson(`${ctx.consoleBase}/api/servers/nope`, { host: "127.0.0.1" });
+    assert.equal(unknown.status, 404, unknown.text);
+  });
+
+  it("deletes a device and removes it from the config file", async () => {
+    const removed = await httpDelete(`${ctx.consoleBase}/api/servers/edge-02`);
+    assert.equal(removed.status, 200, removed.text);
+
+    assert.equal(readConfig()["edge-02"], undefined);
+
+    const listed = await getJson(`${ctx.consoleBase}/api/servers`);
+    assert.equal(listed.json.servers.length, 1);
+    assert.equal(listed.json.servers[0].name, "lab");
+
+    const missing = await httpDelete(`${ctx.consoleBase}/api/servers/edge-02`);
+    assert.equal(missing.status, 404, missing.text);
+  });
+});
+
+describe("web console device CRUD without --config-file", () => {
+  let ctx;
+
+  before(async () => {
+    ctx = await startConsole({ configFile: false });
+  });
+
+  after(async () => {
+    await ctx?.stop();
+  });
+
+  it("reports the inventory as read-only", async () => {
+    const listed = await getJson(`${ctx.consoleBase}/api/servers`);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.editable, false);
+
+    const health = await getJson(`${ctx.consoleBase}/api/health`);
+    assert.equal(health.json.editable, false);
+  });
+
+  it("refuses mutations with a 409", async () => {
+    const created = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "nope",
+      host: "127.0.0.1",
+      username: "test",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(created.status, 409, created.text);
+
+    const removed = await httpDelete(`${ctx.consoleBase}/api/servers/lab`);
+    assert.equal(removed.status, 409, removed.text);
+  });
+});
+
+
+describe("web console with an empty config file", () => {
+  let ctx;
+
+  before(async () => {
+    ctx = await startConsole({ emptyConfig: true });
+  });
+
+  after(async () => {
+    await ctx?.stop();
+  });
+
+  it("starts with no devices and lets the console add the first one", async () => {
+    const listed = await getJson(`${ctx.consoleBase}/api/servers`);
+    assert.equal(listed.status, 200, listed.text);
+    assert.equal(listed.json.editable, true);
+    assert.deepEqual(listed.json.servers, []);
+
+    const created = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "first-device",
+      host: "127.0.0.1",
+      port: ctx.sshd.port,
+      username: "test",
+      authType: "password",
+      password: "test-password",
+      commandWhitelist: [".*"],
+    });
+    assert.equal(created.status, 201, created.text);
+
+    const exec = await postJson(`${ctx.consoleBase}/api/servers/first-device/exec`, {
+      command: "uname -a",
+    });
+    assert.equal(exec.status, 200, exec.text);
+    assert.equal(exec.json.ok, true);
+  });
+
+  it("survives deleting the last device", async () => {
+    const removed = await httpDelete(`${ctx.consoleBase}/api/servers/first-device`);
+    assert.equal(removed.status, 200, removed.text);
+
+    const onDisk = JSON.parse(fs.readFileSync(ctx.configPath, "utf8"));
+    assert.deepEqual(Object.keys(onDisk), []);
+
+    const listed = await getJson(`${ctx.consoleBase}/api/servers`);
+    assert.deepEqual(listed.json.servers, []);
   });
 });
 

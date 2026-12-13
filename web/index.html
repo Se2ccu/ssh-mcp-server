@@ -25,6 +25,10 @@
     <div class="sidebar-head">
       <input id="search" class="search" type="search" placeholder="搜索名称 / 地址 / 用户" autocomplete="off" />
       <div class="sidebar-meta"><span id="server-count">0 台</span><span id="connected-count">0 已连接</span></div>
+      <button id="btn-add" class="primary small" hidden>+ 添加设备</button>
+      <div id="readonly-hint" class="hint" hidden>
+        设备来自 <code>--ssh</code> / <code>--host</code> / SSH config，页面只读。用 <code>--config-file</code> 启动后可在这里增删改。
+      </div>
     </div>
     <ul id="server-list" class="server-list"></ul>
     <div id="list-empty" class="empty-list" hidden>
@@ -101,6 +105,70 @@
       </section>
     </div>
   </main>
+</div>
+
+
+<div id="modal" class="backdrop" hidden>
+  <form id="device-form" class="modal" autocomplete="off">
+    <div class="modal-head" id="modal-title">添加设备</div>
+    <div class="modal-body">
+      <label class="field">
+        <span>名称 *</span>
+        <input id="f-name" type="text" required maxlength="64" placeholder="如 edge-01" />
+      </label>
+      <label class="field">
+        <span>主机 *</span>
+        <input id="f-host" type="text" required placeholder="10.0.0.21 或 host.example.com" />
+      </label>
+      <label class="field">
+        <span>端口</span>
+        <input id="f-port" type="number" min="1" max="65535" value="22" />
+      </label>
+      <label class="field">
+        <span>用户名 *</span>
+        <input id="f-user" type="text" required placeholder="root" />
+      </label>
+      <label class="field">
+        <span>认证方式</span>
+        <select id="f-auth">
+          <option value="password">密码</option>
+          <option value="key">私钥</option>
+          <option value="agent">SSH Agent</option>
+        </select>
+      </label>
+      <label class="field" id="group-password">
+        <span>密码 <span id="pwd-hint" class="hint"></span></span>
+        <input id="f-password" type="password" />
+      </label>
+      <div class="field full" id="group-key">
+        <label class="field">
+          <span>私钥路径 <span id="key-hint" class="hint"></span></span>
+          <input id="f-keypath" type="text" placeholder="~/.ssh/id_ed25519" />
+        </label>
+        <label class="field" style="margin-top:10px">
+          <span>私钥内容（可选，优先于路径）</span>
+          <textarea id="f-key" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+        </label>
+        <label class="field" style="margin-top:10px">
+          <span>私钥口令（可选）</span>
+          <input id="f-passphrase" type="password" />
+        </label>
+      </div>
+      <label class="field full">
+        <span>命令白名单（逗号分隔的正则，留空表示不限制）</span>
+        <input id="f-whitelist" type="text" placeholder="^uname .*,^df -h$" />
+      </label>
+      <label class="field full">
+        <span>允许的远端路径（逗号分隔，留空表示不限制）</span>
+        <input id="f-remote-paths" type="text" placeholder="/var/log,/tmp" />
+      </label>
+      <div class="form-error" id="form-error"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="btn-cancel" class="ghost">取消</button>
+      <button type="submit" id="btn-save" class="primary">保存</button>
+    </div>
+  </form>
 </div>
 
 <div id="toasts" class="toasts"></div>
