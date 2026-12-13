@@ -1,5 +1,11 @@
 import { parseArgs } from "node:util";
-import { SSHConfig, SshConnectionConfigMap, ParsedArgs, McpTransport } from "../models/types.js";
+import {
+  SSHConfig,
+  SshConnectionConfigMap,
+  ParsedArgs,
+  McpTransport,
+  WebConsoleConfig,
+} from "../models/types.js";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -113,6 +119,21 @@ export class CommandLineParser {
     return token || undefined;
   }
 
+  private static parseWebPath(value: unknown): string {
+    if (value === undefined || value === null || value === "") {
+      return "/";
+    }
+
+    const rawPath = String(value).trim();
+    if (!rawPath.startsWith("/") || rawPath.includes("?") || rawPath.includes("#") || /\s/.test(rawPath)) {
+      throw new Error(
+        `web path must be an absolute path without a query or hash, got: ${String(value)}`,
+      );
+    }
+
+    return rawPath.replace(/\/+$/, "") || "/";
+  }
+
   private static parseTimeout(
     value: unknown,
     fieldName: string,
@@ -182,6 +203,8 @@ export class CommandLineParser {
         "http-port": { type: "string" },
         "http-path": { type: "string" },
         "http-token": { type: "string" },
+        web: { type: "boolean" },
+        "web-path": { type: "string" },
       },
       allowPositionals: true,
     });
@@ -504,16 +527,34 @@ export class CommandLineParser {
       }
     }
 
+    const http = {
+      host: this.parseHttpHost(values["http-host"]),
+      port: this.parseHttpPort(values["http-port"]),
+      path: this.parseHttpPath(values["http-path"]),
+      token: this.parseHttpToken(values["http-token"]),
+    };
+    const web: WebConsoleConfig = {
+      enabled: values.web === true,
+      path: this.parseWebPath(values["web-path"]),
+    };
+
+    if (web.enabled && web.path === http.path) {
+      throw new Error(
+        `web path (${web.path}) must differ from the MCP HTTP path (${http.path})`,
+      );
+    }
+
+    // The console is served by the HTTP listener, so it cannot run over stdio.
+    const requestedTransport = this.parseMcpTransport(values["mcp-transport"]);
+    const mcpTransport: McpTransport =
+      web.enabled && requestedTransport === "stdio" ? "http" : requestedTransport;
+
     return {
       configs: configMap,
       preConnect: values["pre-connect"] === true,
-      mcpTransport: this.parseMcpTransport(values["mcp-transport"]),
-      http: {
-        host: this.parseHttpHost(values["http-host"]),
-        port: this.parseHttpPort(values["http-port"]),
-        path: this.parseHttpPath(values["http-path"]),
-        token: this.parseHttpToken(values["http-token"]),
-      },
+      mcpTransport,
+      http,
+      web,
     };
   }
 

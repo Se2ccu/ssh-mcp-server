@@ -34,6 +34,8 @@ Options:
   --http-port <port>              Listen port for HTTP transport (default: 3000)
   --http-path <path>              Endpoint path for HTTP transport (default: /mcp)
   --http-token <token>            Bearer token for HTTP; falls back to SSH_MCP_HTTP_TOKEN
+  --web                           Enable the browser console (implies --mcp-transport http)
+  --web-path <path>               Console base path (default: /)
   --version, -v                   Print package version
   --help                          Print this help message`;
 

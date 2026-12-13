@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSH MCP 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f8cff'/%3E%3Cpath d='M9 11l5 5-5 5' stroke='%2308101f' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M17 21h7' stroke='%2308101f' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark">&gt;_</span>
+    <span>SSH MCP 控制台</span>
+    <small id="version">—</small>
+  </div>
+  <span class="spacer"></span>
+  <span class="pill" id="health-pill"><span class="dot unknown"></span><span id="health-text">检测中…</span></span>
+  <span class="pill" id="mcp-pill">MCP <code id="mcp-path">/mcp</code></span>
+  <button id="btn-refresh" class="ghost small">刷新</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <input id="search" class="search" type="search" placeholder="搜索名称 / 地址 / 用户" autocomplete="off" />
+      <div class="sidebar-meta"><span id="server-count">0 台</span><span id="connected-count">0 已连接</span></div>
+    </div>
+    <ul id="server-list" class="server-list"></ul>
+    <div id="list-empty" class="empty-list" hidden>
+      没有可用的服务器。<br />
+      用 <code>--config-file</code>、<code>--ssh</code> 或 <code>--host</code> 配置后重启服务。
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <section id="detail-empty" class="empty-state">
+      <h2>选择左侧服务器</h2>
+      <div>连接、查看系统状态、执行命令并回看输出。</div>
+      <div class="hint">控制台与 MCP 工具共用同一套 SSH 配置和命令白名单。</div>
+    </section>
+
+    <div id="detail" hidden>
+      <section class="panel">
+        <div class="panel-body">
+          <div class="detail-head">
+            <div class="detail-title">
+              <h2><span class="dot unknown" id="d-dot"></span><span id="d-name">—</span></h2>
+              <div class="detail-addr" id="d-addr">—</div>
+            </div>
+            <span class="spacer"></span>
+            <div class="row">
+              <span class="badge" id="d-transport">exec</span>
+              <span class="badge" id="d-policy">不限</span>
+              <button id="btn-test" class="small">测试连接</button>
+            </div>
+          </div>
+
+          <div class="stat-grid" id="status-grid"></div>
+          <div class="hint" id="status-hint"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-title">执行命令</span>
+          <span class="hint">受服务端命令白名单/黑名单与超时约束</span>
+        </div>
+        <div class="panel-body">
+          <div class="exec-bar">
+            <label class="field">
+              <span>命令</span>
+              <textarea id="exec-cmd" spellcheck="false" placeholder="例如：uname -a"></textarea>
+            </label>
+            <label class="field" style="max-width:160px">
+              <span>超时（毫秒）</span>
+              <input id="exec-timeout" type="number" min="1000" max="600000" step="1000" placeholder="默认" />
+            </label>
+            <button id="btn-exec" class="primary">执行</button>
+          </div>
+          <div class="hint" style="margin-top:8px"><code>Ctrl</code> + <code>Enter</code> 快速执行</div>
+
+          <div class="console" id="console" hidden>
+            <div class="console-head">
+              <span class="badge" id="c-badge">—</span>
+              <span id="c-meta">—</span>
+              <span class="spacer"></span>
+              <button id="c-copy" class="ghost small">复制</button>
+            </div>
+            <pre class="out" id="c-out"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <span class="panel-title">执行历史</span>
+          <span class="hint">最近 20 条，仅保存在内存中</span>
+        </div>
+        <ul id="history-list" class="history"></ul>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<script src="app.js" type="module"></script>
+</body>
+</html>

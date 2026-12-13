@@ -133,6 +133,13 @@ export class SshMcpServer {
         "info",
       );
     }
+
+    if (parsedArgs.web.enabled) {
+      Logger.log(
+        "WARNING: The web console is enabled. It executes commands with the same SSH policy as the MCP tools and is protected by the same token; anyone who can open it can use those credentials.",
+        "info",
+      );
+    }
   }
 
   /**
@@ -144,9 +151,16 @@ export class SshMcpServer {
     this.registerShutdownHandlers(parsedArgs.mcpTransport);
 
     if (parsedArgs.mcpTransport === "http") {
-      this.httpServer = new McpHttpServer(parsedArgs.http, () => this.createMcpServer());
+      this.httpServer = new McpHttpServer(
+        parsedArgs.http,
+        () => this.createMcpServer(),
+        parsedArgs.web,
+      );
       const endpoint = await this.httpServer.listen();
       Logger.log(`MCP HTTP server listening on ${endpoint}`);
+      if (parsedArgs.web.enabled) {
+        Logger.log(`Web console listening on ${this.httpServer.endpointFor(parsedArgs.web.path)}`);
+      }
     } else {
       this.server = this.createMcpServer();
       const transport = new StdioServerTransport();

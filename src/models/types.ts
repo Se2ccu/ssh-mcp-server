@@ -108,6 +108,15 @@ export interface HttpListenConfig {
 }
 
 /**
+ * Browser console configuration. The console is served by the HTTP transport,
+ * so enabling it implies `--mcp-transport http`.
+ */
+export interface WebConsoleConfig {
+  enabled: boolean;
+  path: string;
+}
+
+/**
  * Parsed command line arguments result
  */
 export interface ParsedArgs {
@@ -115,4 +124,5 @@ export interface ParsedArgs {
   preConnect: boolean;
   mcpTransport: McpTransport;
   http: HttpListenConfig;
+  web: WebConsoleConfig;
 }

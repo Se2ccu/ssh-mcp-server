@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Socket } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { HttpListenConfig } from "../models/types.js";
+import type { HttpListenConfig, WebConsoleConfig } from "../models/types.js";
 import { Logger } from "../utils/logger.js";
+import { WebConsole } from "../web-console/console.js";
 
 const JSON_RPC_HEADERS = {
   "Content-Type": "application/json",
@@ -90,11 +91,13 @@ export class McpHttpServer {
   private server?: Server;
   private readonly sockets = new Set<Socket>();
   private allowedHosts?: string[];
+  private webConsole?: WebConsole;
   private closed = false;
 
   constructor(
     private readonly config: HttpListenConfig,
     private readonly createMcpServer: () => McpServer,
+    private readonly webConfig?: WebConsoleConfig,
   ) {}
 
   async listen(): Promise<string> {
@@ -122,6 +125,13 @@ export class McpHttpServer {
           return;
         }
         this.allowedHosts = allowedHostHeaders(this.config.host, address.port);
+        if (this.webConfig?.enabled) {
+          this.webConsole = new WebConsole({
+            config: this.webConfig,
+            http: this.config,
+            allowedHosts: this.allowedHosts,
+          });
+        }
         resolve();
       };
       httpServer.once("error", onError);
@@ -163,6 +173,17 @@ export class McpHttpServer {
     });
   }
 
+  /**
+   * Absolute URL for a path on the same listener, once it is bound.
+   */
+  public endpointFor(path: string): string {
+    const address = this.server?.address();
+    if (!address || typeof address === "string") {
+      throw new Error("HTTP server is not listening");
+    }
+    return formatEndpoint(this.config.host, address.port, path);
+  }
+
   private requestPath(req: IncomingMessage): string | undefined {
     try {
       const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -200,6 +221,11 @@ export class McpHttpServer {
           error: { code: -32600, message: "Invalid request URL" },
           id: null,
         });
+        return;
+      }
+
+      // The console owns the web path; the MCP endpoint keeps its own path.
+      if (this.webConsole && (await this.webConsole.handle(req, res))) {
         return;
       }
 

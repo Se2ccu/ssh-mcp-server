@@ -29,6 +29,7 @@ ssh-mcp-server is a bridging tool that enables AI assistants and other applicati
 - **🔄 Standardized Interface**: Complies with MCP protocol specifications for seamless integration with AI assistants supporting the protocol
 - **🚇 Dual Transport Modes**: Supports both `exec` and `shell` transport modes for direct SSH hosts and bastion or jump-host scenarios
 - **🌐 HTTP Access**: Uses stdio by default; `--mcp-transport http` serves the MCP endpoint over Streamable HTTP
+- **🖥️ Web Console**: `--web` serves a browser console on the same HTTP port for device inventory, system status, connection tests, command execution and output history
 - **📂 File Transfer**: Supports bidirectional file transfers, uploading local files to servers or downloading files from servers
 - **🔑 Credential Isolation**: SSH credentials are managed entirely locally and never exposed to AI models, enhancing security
 - **🚀 Ready to Use**: Can be run directly using NPX without global installation, making it convenient and quick to deploy
@@ -660,6 +661,30 @@ Point the MCP client at that URL:
 
 When both `--http-token` and `SSH_MCP_HTTP_TOKEN` are set, the command-line value wins. Without a token, bind to `127.0.0.1` only. Listening on `0.0.0.0` or any other non-local address lets every client that can reach the port run remote commands; the process prints a warning at startup.
 
+### 🖥️ Web Console (manage devices in the browser)
+
+Add `--web` to serve a browser console on the same HTTP port, by default at `http://127.0.0.1:3000/`. It reuses the same SSH configs, command whitelist/blacklist, and connection pool, so the page can never do more than the MCP tools can.
+
+```bash
+npx -y @fangjunjie/ssh-mcp-server \
+  --web \
+  --http-port 3000 \
+  --config-file ./servers.json
+```
+
+<img src="images/web-console.png" alt="Web console: device inventory, system status, command output and history" width="860">
+
+What the page gives you:
+
+- **Device inventory** from `--config-file` / `--ssh` / `--host`, with connection state, transport mode, and whether a command whitelist is active.
+- **System status** collected after connecting: hostname, OS, kernel, uptime, IPs, CPU, memory, and disk.
+- **Command execution** subject to the server's whitelist/blacklist and timeouts, returning exit code, duration, and output (`Ctrl` + `Enter` to run).
+- **Execution history** kept in process memory (last 200 entries; 20 per device in the UI) with full output on click.
+- **Token** — with `--http-token`, open `/?token=<token>` once to exchange it for an HttpOnly cookie, or call the API with `Authorization: Bearer <token>`.
+- **Paths** — the MCP endpoint and the console share a port but not a path (`--http-path` defaults to `/mcp`, `--web-path` to `/`); they cannot be the same, and `--web-path /console` moves the console under a prefix.
+
+`--web` implies `--mcp-transport http`, because the console needs the HTTP listener. Treat the page like the MCP endpoint: bind `127.0.0.1`, set a token, or put it behind an authenticating reverse proxy.
+
 ### ⚙️ Command Line Options Reference
 
 ```text
@@ -691,6 +716,8 @@ Options:
   --http-port         HTTP listen port (default: 3000; 0 lets the OS assign one)
   --http-path         HTTP endpoint path (default: /mcp)
   --http-token        HTTP bearer token; falls back to the SSH_MCP_HTTP_TOKEN environment variable
+  --web               Enable the browser console (implies --mcp-transport http)
+  --web-path          Console base path (default: /)
   --version, -v       Print package version
   --help              Print this help message
 ```
@@ -702,6 +729,7 @@ This server provides powerful capabilities to execute commands and transfer file
 - **Command Whitelisting**: It is *strongly recommended* to use the `--whitelist` option to restrict the set of commands that can be executed. Without a whitelist, any command can be executed on the remote server, which can be a significant security risk.
 - **Private Key Security**: The server reads the SSH private key into memory. Ensure that the machine running the `ssh-mcp-server` is secure. Do not expose the server to untrusted networks.
 - **HTTP Endpoint**: HTTP mode binds to `127.0.0.1` by default. Set `--http-token` or `SSH_MCP_HTTP_TOKEN` before listening on another interface. The token is the key to remote command execution; use a long random value and prefer the environment variable.
+- **Web Console**: The `--web` console shares credentials and command policy with the MCP tools, so it can do whatever an MCP client can. Without a token, any local process that can open the port can run remote commands.
 - **Denial of Service (DoS)**: The server does not have built-in rate limiting. An attacker could potentially launch a DoS attack by flooding the server with connection requests or large file transfers. It is recommended to run the server behind a firewall or reverse proxy with rate-limiting capabilities.
 - **Path Traversal**: The server has built-in protection against path traversal attacks on the local filesystem. However, it is still important to be mindful of the paths used in `upload` and `download` commands.
 - **Local Transfer Scope**: By default, local file transfers are restricted to the current working directory. Use `--allowed-local-paths` or `allowedLocalPaths` in config only for explicitly trusted directories.
