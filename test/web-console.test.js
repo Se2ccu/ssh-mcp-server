@@ -86,7 +86,11 @@ async function startFakeSshd() {
         session.on("exec", (acceptExec, _rejectExec, info) => {
           const stream = acceptExec();
           const command = String(info.command ?? "");
-          stream.write(`ran: ${command}\n`);
+          if (command.includes("big-output")) {
+            stream.write("x".repeat(300 * 1024));
+          } else {
+            stream.write(`ran: ${command}\n`);
+          }
           stream.exit(0);
           stream.end();
         });
@@ -388,6 +392,57 @@ describe("web console", () => {
       port: 70000,
     });
     assert.equal(invalidPort.status, 400, invalidPort.text);
+  });
+
+  it("caps stored output and advertises frame-ancestors", async () => {
+    const exec = await postJson(`${ctx.consoleBase}/api/servers/lab/exec`, {
+      command: "big-output",
+    });
+    assert.equal(exec.status, 200, exec.text);
+    assert.ok(exec.json.output.length > 256 * 1024, `${exec.json.output.length} bytes`);
+
+    const summary = await getJson(`${ctx.consoleBase}/api/history?server=lab&limit=5`);
+    const entry = summary.json.entries.find((item) => item.id === exec.json.id);
+    assert.ok(entry, "history entry missing");
+    assert.equal(entry.truncated, true);
+    assert.ok(entry.outputBytes <= 256 * 1024, `${entry.outputBytes} bytes`);
+
+    const page = await fetch(`${ctx.consoleBase}/`);
+    assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors/);
+  });
+
+  it("rejects invalid host and username values", async () => {
+    const badHost = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "bad-host",
+      host: "bad host",
+      username: "root",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(badHost.status, 400, badHost.text);
+
+    const badUser = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "bad-user",
+      host: "127.0.0.1",
+      username: "a b",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(badUser.status, 400, badUser.text);
+  });
+
+  it("rejects a port that is already in use", async () => {
+    const busy = await startFakeSshd();
+    try {
+      const response = await putJson(`${ctx.consoleBase}/api/settings/http`, {
+        host: "127.0.0.1",
+        port: busy.port,
+      });
+      assert.equal(response.status, 400, response.text);
+      assert.match(response.text, /cannot listen/);
+    } finally {
+      await busy.close();
+    }
   });
 
   it("rejects unknown servers and unknown routes", async () => {
@@ -717,6 +772,33 @@ describe("web console with a bearer token", () => {
       authorization: "Bearer wrong-token",
     });
     assert.equal(wrong.status, 401);
+
+    const anonymousWrite = await postJson(`${ctx.consoleBase}/api/servers`, {
+      name: "nope",
+      host: "127.0.0.1",
+      username: "root",
+      authType: "password",
+      password: "x",
+    });
+    assert.equal(anonymousWrite.status, 401, anonymousWrite.text);
+
+    const authorizedWrite = await postJson(
+      `${ctx.consoleBase}/api/servers`,
+      {
+        name: "token-device",
+        host: "127.0.0.1",
+        username: "root",
+        authType: "password",
+        password: "x",
+      },
+      { authorization: "Bearer test-token" },
+    );
+    assert.equal(authorizedWrite.status, 201, authorizedWrite.text);
+
+    const removed = await httpDelete(`${ctx.consoleBase}/api/servers/token-device`, {
+      authorization: "Bearer test-token",
+    });
+    assert.equal(removed.status, 200, removed.text);
   });
 });
 

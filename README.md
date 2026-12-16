@@ -708,6 +708,7 @@ scripts/console.sh fg --port 3001 # 前台运行，方便调试
 SSH_MCP_HTTP_HOST=0.0.0.0   # 供局域网/他人访问；默认 127.0.0.1
 SSH_MCP_HTTP_PORT=3000
 SSH_MCP_CORS_ORIGINS=http://127.0.0.1:3080,http://localhost:3080   # 浏览器跨域来源（默认放行本机回环来源）
+SSH_MCP_FRAME_ANCESTORS="'self' http://127.0.0.1:*"                # 允许 iframe 嵌入控制台的来源
 ```
 
 监听地址也可以直接在这个控制台里改：右上角「监听设置」，填 `127.0.0.1`、`0.0.0.0` 或某个外部 IP，保存后**热重载监听**（不断进程、不断 MCP 连接之外的普通请求），选择会写入服务目录下的 `http-settings.json`，重启后仍然生效。切到 `0.0.0.0` 前请先把令牌打开。

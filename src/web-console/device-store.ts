@@ -7,6 +7,9 @@ import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 
 const MAX_NAME_LENGTH = 64;
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// Hostname, IPv4 or bracketed IPv6 literal; no whitespace, no scheme, no path.
+const HOST_PATTERN = /^(?=.{1,255}$)([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])$/;
+const USERNAME_PATTERN = /^[^\s\u0000-\u001f]{1,64}$/;
 
 export type DeviceAuthType = "password" | "key" | "agent";
 
@@ -52,6 +55,22 @@ function asTrimmedString(value: unknown, field: string): string {
     throw new DeviceStoreError(`${field} is required`);
   }
   return value.trim();
+}
+
+function validateHost(value: unknown): string {
+  const host = asTrimmedString(value, "host");
+  if (!HOST_PATTERN.test(host)) {
+    throw new DeviceStoreError("host must be a hostname or IP address without spaces, scheme or path");
+  }
+  return host;
+}
+
+function validateUsername(value: unknown): string {
+  const username = asTrimmedString(value, "username");
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new DeviceStoreError("username must be 1-64 characters without whitespace or control characters");
+  }
+  return username;
 }
 
 function optionalString(value: unknown, field: string): string | undefined {
@@ -130,7 +149,19 @@ function detectAuthType(entry: RawEntry): DeviceAuthType {
  * the store is read-only: there is nothing sane to write back to.
  */
 export class DeviceStore {
+  /** Serializes read-modify-write cycles so concurrent tabs cannot lose updates. */
+  private chain: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly filePath?: string) {}
+
+  private serialize<T>(operation: () => T): Promise<T> {
+    const next = this.chain.then(operation, operation);
+    this.chain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   public get writable(): boolean {
     return Boolean(this.filePath);
@@ -143,7 +174,11 @@ export class DeviceStore {
     }));
   }
 
-  public create(payload: DevicePayload): { name: string; authType: DeviceAuthType } {
+  public create(payload: DevicePayload): Promise<{ name: string; authType: DeviceAuthType }> {
+    return this.serialize(() => this.createNow(payload));
+  }
+
+  private createNow(payload: DevicePayload): { name: string; authType: DeviceAuthType } {
     const { entries, format } = this.requireWritable();
 
     const name = asTrimmedString(payload.name, "name");
@@ -157,14 +192,19 @@ export class DeviceStore {
     }
 
     const entry = this.buildEntry(payload, {}, true);
-    entries[name] = entry;
-    this.save(entries, format);
-    this.apply();
+    const nextEntries = { ...entries, [name]: entry };
+    const configs = this.buildConfigs(nextEntries);
+    this.save(nextEntries, format);
+    this.applyConfigs(configs);
 
     return { name, authType: detectAuthType(entry) };
   }
 
-  public update(name: string, payload: DevicePayload): { name: string; authType: DeviceAuthType } {
+  public update(name: string, payload: DevicePayload): Promise<{ name: string; authType: DeviceAuthType }> {
+    return this.serialize(() => this.updateNow(name, payload));
+  }
+
+  private updateNow(name: string, payload: DevicePayload): { name: string; authType: DeviceAuthType } {
     const { entries, format } = this.requireWritable();
     const existing = entries[name];
     if (!existing) {
@@ -172,21 +212,28 @@ export class DeviceStore {
     }
 
     const entry = this.buildEntry(payload, existing, false);
-    entries[name] = entry;
-    this.save(entries, format);
-    this.apply();
+    const nextEntries = { ...entries, [name]: entry };
+    const configs = this.buildConfigs(nextEntries);
+    this.save(nextEntries, format);
+    this.applyConfigs(configs);
 
     return { name, authType: detectAuthType(entry) };
   }
 
-  public remove(name: string): { name: string; deleted: boolean } {
+  public remove(name: string): Promise<{ name: string; deleted: boolean }> {
+    return this.serialize(() => this.removeNow(name));
+  }
+
+  private removeNow(name: string): { name: string; deleted: boolean } {
     const { entries, format } = this.requireWritable();
     if (!entries[name]) {
       throw new DeviceStoreError(`device "${name}" not found`, 404);
     }
-    delete entries[name];
-    this.save(entries, format);
-    this.apply();
+    const nextEntries = { ...entries };
+    delete nextEntries[name];
+    const configs = this.buildConfigs(nextEntries);
+    this.save(nextEntries, format);
+    this.applyConfigs(configs);
     return { name, deleted: true };
   }
 
@@ -252,9 +299,8 @@ export class DeviceStore {
     }
   }
 
-  /** Rebuild the manager's config map from the file and reconnect lazily. */
-  private apply(): void {
-    const { entries } = this.load();
+  /** Normalize every entry before anything touches disk, so a bad patch cannot half-apply. */
+  private buildConfigs(entries: Record<string, RawEntry>): SshConnectionConfigMap {
     const configs: SshConnectionConfigMap = {};
 
     for (const [name, entry] of Object.entries(entries)) {
@@ -271,6 +317,10 @@ export class DeviceStore {
       configs[name] = normalized;
     }
 
+    return configs;
+  }
+
+  private applyConfigs(configs: SshConnectionConfigMap): void {
     SSHConnectionManager.getInstance().setConfig(configs);
   }
 
@@ -278,10 +328,10 @@ export class DeviceStore {
     const entry: RawEntry = { ...existing };
 
     if (payload.host !== undefined || isCreate) {
-      entry.host = asTrimmedString(payload.host, "host");
+      entry.host = validateHost(payload.host);
     }
     if (payload.username !== undefined || isCreate) {
-      entry.username = asTrimmedString(payload.username, "username");
+      entry.username = validateUsername(payload.username);
     }
     if (payload.port !== undefined || isCreate) {
       entry.port = parsePort(payload.port);

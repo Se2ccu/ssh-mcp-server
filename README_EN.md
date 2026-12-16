@@ -702,6 +702,7 @@ The bind address can also come from the environment, which keeps systemd `Enviro
 SSH_MCP_HTTP_HOST=0.0.0.0   # expose to the LAN; defaults to 127.0.0.1
 SSH_MCP_HTTP_PORT=3000
 SSH_MCP_CORS_ORIGINS=http://127.0.0.1:3080,http://localhost:3080   # browser origins (loopback origins are allowed by default)
+SSH_MCP_FRAME_ANCESTORS="'self' http://127.0.0.1:*"                # origins allowed to iframe the console
 ```
 
 The bind address can also be changed from the console itself: **Listen settings** in the top bar takes `127.0.0.1`, `0.0.0.0`, or an external IP, and re-binds the listener in place (no process restart). The choice is written to `http-settings.json` next to the service and survives restarts. Enable the token before switching to `0.0.0.0`.

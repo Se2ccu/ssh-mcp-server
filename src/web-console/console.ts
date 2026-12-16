@@ -22,8 +22,16 @@ const HISTORY_SIZE = 200;
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'",
+  "Content-Security-Policy": [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${process.env.SSH_MCP_FRAME_ANCESTORS?.trim() || "'self' http://127.0.0.1:* http://localhost:*"}`,
+  ].join("; "),
 };
 
 const STATIC_ASSETS: Record<string, string> = {
@@ -53,6 +61,8 @@ export interface WebConsoleOptions {
   ) => Promise<{ host: string; port: number; url: string }>;
   /** Persist the chosen host/port so the next start uses it. */
   persistHttp?: (settings: { host: string; port: number }) => void;
+  /** Check that host:port is bindable before the live listener is touched. */
+  probeBind?: (host: string, port: number) => Promise<void>;
 }
 
 interface ExecBody {
@@ -316,7 +326,7 @@ export class WebConsole {
 
     if (relative === "/api/servers") {
       const body = await this.readJson(req);
-      const created = this.devices.create((body ?? {}) as DevicePayload);
+      const created = await this.devices.create((body ?? {}) as DevicePayload);
       this.writeJson(res, 201, created);
       return;
     }
@@ -475,8 +485,22 @@ export class WebConsole {
 
     const reconfigure = this.options.reconfigure;
     const persistHttp = this.options.persistHttp;
+    const probeBind = this.options.probeBind;
     if (!reconfigure) {
       throw new BadRequestError("listen settings cannot be changed in this process");
+    }
+
+    // A changed port can be checked up front; the same port can only be
+    // validated after the old listener is closed, so that path relies on the
+    // rollback in reconfigure.
+    if (port !== this.options.http.port && probeBind) {
+      try {
+        await probeBind(host, port);
+      } catch (error) {
+        throw new BadRequestError(
+          `cannot listen on ${host}:${port}: ${(error as Error).message}`,
+        );
+      }
     }
 
     // Re-binding drops every connection, including this one, so answer first and
@@ -524,7 +548,7 @@ export class WebConsole {
     }
 
     const body = await this.readJson(req);
-    const updated = this.devices.update(segments[2], (body ?? {}) as DevicePayload);
+    const updated = await this.devices.update(segments[2], (body ?? {}) as DevicePayload);
     this.writeJson(res, 200, updated);
   }
 
@@ -535,7 +559,7 @@ export class WebConsole {
       return;
     }
 
-    this.writeJson(res, 200, this.devices.remove(segments[2]));
+    this.writeJson(res, 200, await this.devices.remove(segments[2]));
   }
 
   private describeServer(server: ReturnType<SSHConnectionManager["getAllServerInfos"]>[number]) {

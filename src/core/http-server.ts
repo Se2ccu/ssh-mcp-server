@@ -156,6 +156,21 @@ export class McpHttpServer {
     return this.bind();
   }
 
+  /** Check a host:port pair without touching the live listener. */
+  async probeBind(host: string, port: number): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", (error) => {
+        probe.close(() => resolve());
+        reject(error);
+      });
+      probe.once("listening", () => {
+        probe.close(() => resolve());
+      });
+      probe.listen(port, host);
+    });
+  }
+
   /** Re-bind the listener after the console changes host/port. */
   async reconfigure(
     host: string,
@@ -174,7 +189,24 @@ export class McpHttpServer {
     } catch (error) {
       this.config.host = previous.host;
       this.config.port = previous.port;
-      await this.bind().catch(() => {});
+
+      // The old listener is already gone; keep retrying so a transient bind
+      // failure cannot leave the process running without any listener.
+      let restored = false;
+      for (let attempt = 0; attempt < 10 && !restored; attempt += 1) {
+        try {
+          await this.bind();
+          restored = true;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+      }
+      if (!restored) {
+        Logger.log(
+          `CRITICAL: failed to restore the HTTP listener on ${previous.host}:${previous.port}`,
+          "error",
+        );
+      }
       throw error;
     }
   }
@@ -260,6 +292,7 @@ export class McpHttpServer {
               configFile: this.configFile,
               reconfigure: (host, port) => this.reconfigure(host, port),
               persistHttp: this.hooks?.persistHttp,
+              probeBind: (host, port) => this.probeBind(host, port),
             });
           }
         }

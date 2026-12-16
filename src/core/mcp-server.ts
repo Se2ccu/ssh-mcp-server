@@ -163,8 +163,15 @@ export class SshMcpServer {
         );
       const savedHttp = loadHttpSettings(httpSettingsFile);
       if (savedHttp) {
-        parsedArgs.http.host = savedHttp.host;
-        parsedArgs.http.port = savedHttp.port;
+        // Explicit --http-host/--http-port win over the saved choice; otherwise
+        // the console's saved setting survives a restart.
+        if (!parsedArgs.httpExplicit?.host) {
+          parsedArgs.http.host = savedHttp.host;
+        }
+        if (!parsedArgs.httpExplicit?.port) {
+          parsedArgs.http.port = savedHttp.port;
+        }
+        Logger.log(`Using saved listen settings from ${httpSettingsFile}`);
       }
 
       this.httpServer = new McpHttpServer(

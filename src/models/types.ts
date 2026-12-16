@@ -127,4 +127,6 @@ export interface ParsedArgs {
   web: WebConsoleConfig;
   /** Absolute path of --config-file, when the console is allowed to write it. */
   configFile?: string;
+  /** Whether host/port came from the command line, so saved settings must not override them. */
+  httpExplicit?: { host: boolean; port: boolean };
 }

@@ -85,7 +85,11 @@ export class CommandLineParser {
 
   private static parseHttpPort(value: unknown): number {
     if (value === undefined || value === null || value === "") {
-      const fromEnv = Number(process.env.SSH_MCP_HTTP_PORT);
+      const raw = (process.env.SSH_MCP_HTTP_PORT ?? "").trim();
+      if (raw === "") {
+        return 3000;
+      }
+      const fromEnv = Number(raw);
       return Number.isInteger(fromEnv) && fromEnv >= 0 && fromEnv <= 65535 ? fromEnv : 3000;
     }
 
@@ -561,6 +565,10 @@ export class CommandLineParser {
       http,
       web,
       configFile,
+      httpExplicit: {
+        host: values["http-host"] !== undefined,
+        port: values["http-port"] !== undefined,
+      },
     };
   }
 
