@@ -2,8 +2,8 @@
 node_modules/
 package-lock.json
 
-# 构建输出
-build/
+# 构建输出：本 fork 把 build/ 提交进仓库，GitHub 安装插件时无需再编译
+#（上游原本忽略 build/，见 README 的部署说明）
 
 # 操作系统文件
 .DS_Store

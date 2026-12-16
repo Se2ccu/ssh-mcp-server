@@ -10,6 +10,32 @@ function dshHome() {
   return process.env.DSH_HOME || path.join(process.env.HOME || process.cwd(), ".dsh");
 }
 
+/**
+ * Locate the server entry. The plugin may be installed as a symlink (link:) or
+ * a copy (file:), and Node can preserve either spelling of the module path, so
+ * resolve through the real path and fall back to the explicit override.
+ */
+function findServerEntry() {
+  const candidates = [
+    process.env.SSH_MCP_SERVER_ENTRY,
+    path.resolve(HERE, "..", "build", "index.js"),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue;
+    }
+    try {
+      const real = fs.realpathSync(candidate);
+      if (fs.statSync(real).isFile()) {
+        return real;
+      }
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return undefined;
+}
+
 async function isHealthy(baseUrl) {
   try {
     const response = await fetch(`${baseUrl}/api/health`, {
@@ -45,13 +71,24 @@ export function apply(ctx) {
       return;
     }
 
-    const logFd = fs.openSync(path.join(dataDir, "server.log"), "a");
+    const logFile = path.join(dataDir, "server.log");
+    const entry = findServerEntry();
+    if (!entry) {
+      fs.appendFileSync(
+        logFile,
+        `[ssh-console] cannot find the ssh-mcp-server entry; run "npm install && npm run build" in ` +
+          `${path.resolve(HERE, "..")}, or set SSH_MCP_SERVER_ENTRY\n`,
+      );
+      return;
+    }
+
+    const logFd = fs.openSync(logFile, "a");
     const port = new URL(baseUrl).port || "3000";
     try {
       child = spawn(
         process.execPath,
         [
-          path.resolve(HERE, "..", "build", "index.js"),
+          entry,
           "--web",
           "--http-host", "127.0.0.1",
           "--http-port", port,
