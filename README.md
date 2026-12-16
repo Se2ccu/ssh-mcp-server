@@ -702,6 +702,14 @@ scripts/console.sh fg --port 3001 # 前台运行，方便调试
 
 脚本会自动判断 `src/`、`web/` 是否比 `build/` 新并先执行 `npm run build`；端口、配置、pid/日志路径都可用参数或环境变量覆盖（`--help` 查看）。
 
+监听地址也可以走环境变量，方便用 systemd 的 `EnvironmentFile` 管理，不必改命令行：
+
+```bash
+SSH_MCP_HTTP_HOST=0.0.0.0   # 供局域网/他人访问；默认 127.0.0.1
+SSH_MCP_HTTP_PORT=3000
+SSH_MCP_CORS_ORIGINS=http://127.0.0.1:3080,http://localhost:3080   # 浏览器跨域来源（默认放行本机回环来源）
+```
+
 `--web` 会自动把传输方式切到 `http`（控制台需要 HTTP 监听器，stdio 模式下不会启动）。由于页面本身就能执行远程命令，请像对待 MCP 端点一样对待它：绑定 `127.0.0.1`、设置令牌，或放在带认证的反向代理后面。
 
 ### ⚙️ 命令行选项参考
@@ -731,8 +739,8 @@ scripts/console.sh fg --port 3001 # 前台运行，方便调试
   --pty <true|false>  为命令执行分配伪终端（默认: true）
   --pre-connect       启动时预连接所有配置的 SSH 服务器
   --mcp-transport     MCP 客户端传输：stdio 或 http（默认: stdio）
-  --http-host         HTTP 监听地址（默认: 127.0.0.1）
-  --http-port         HTTP 监听端口（默认: 3000，0 表示由系统分配）
+  --http-host         HTTP 监听地址（默认: 127.0.0.1，可用 SSH_MCP_HTTP_HOST 覆盖）
+  --http-port         HTTP 监听端口（默认: 3000，0 表示由系统分配，可用 SSH_MCP_HTTP_PORT 覆盖）
   --http-path         HTTP 端点路径（默认: /mcp）
   --http-token        HTTP Bearer 令牌；未传时读取环境变量 SSH_MCP_HTTP_TOKEN
   --web               启用浏览器控制台（隐含 --mcp-transport http）

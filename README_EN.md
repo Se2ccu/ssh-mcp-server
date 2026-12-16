@@ -696,6 +696,14 @@ scripts/console.sh fg --port 3001 # foreground, handy while debugging
 
 The script rebuilds when `src/` or `web/` is newer than `build/`, and accepts flags or environment variables for port, config, pid and log paths (`--help`).
 
+The bind address can also come from the environment, which keeps systemd `EnvironmentFile` setups short:
+
+```bash
+SSH_MCP_HTTP_HOST=0.0.0.0   # expose to the LAN; defaults to 127.0.0.1
+SSH_MCP_HTTP_PORT=3000
+SSH_MCP_CORS_ORIGINS=http://127.0.0.1:3080,http://localhost:3080   # browser origins (loopback origins are allowed by default)
+```
+
 `--web` implies `--mcp-transport http`, because the console needs the HTTP listener. Treat the page like the MCP endpoint: bind `127.0.0.1`, set a token, or put it behind an authenticating reverse proxy.
 
 ### ⚙️ Command Line Options Reference
@@ -725,8 +733,8 @@ Options:
   --pty               Allocate pseudo-tty for command execution (default: true)
   --pre-connect       Pre-connect to all configured SSH servers on startup
   --mcp-transport     MCP client transport: stdio or http (default: stdio)
-  --http-host         HTTP bind address (default: 127.0.0.1)
-  --http-port         HTTP listen port (default: 3000; 0 lets the OS assign one)
+  --http-host         HTTP bind address (default: 127.0.0.1; env SSH_MCP_HTTP_HOST overrides)
+  --http-port         HTTP listen port (default: 3000; 0 lets the OS assign one; env SSH_MCP_HTTP_PORT overrides)
   --http-path         HTTP endpoint path (default: /mcp)
   --http-token        HTTP bearer token; falls back to the SSH_MCP_HTTP_TOKEN environment variable
   --web               Enable the browser console (implies --mcp-transport http)

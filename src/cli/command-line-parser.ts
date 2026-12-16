@@ -70,7 +70,7 @@ export class CommandLineParser {
 
   private static parseHttpHost(value: unknown): string {
     if (value === undefined || value === null || value === "") {
-      return "127.0.0.1";
+      return (process.env.SSH_MCP_HTTP_HOST || "").trim() || "127.0.0.1";
     }
 
     const host = String(value).trim();
@@ -85,7 +85,8 @@ export class CommandLineParser {
 
   private static parseHttpPort(value: unknown): number {
     if (value === undefined || value === null || value === "") {
-      return 3000;
+      const fromEnv = Number(process.env.SSH_MCP_HTTP_PORT);
+      return Number.isInteger(fromEnv) && fromEnv >= 0 && fromEnv <= 65535 ? fromEnv : 3000;
     }
 
     const parsed = typeof value === "number" ? value : Number(String(value));

@@ -329,6 +329,33 @@ describe("web console", () => {
     assert.match(entry.json.output, /ran:/);
   });
 
+  it("answers CORS preflight for loopback browser origins", async () => {
+    const preflight = await fetch(`${ctx.consoleBase}/api/servers`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "http://127.0.0.1:3080",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "content-type",
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "http://127.0.0.1:3080");
+    assert.match(preflight.headers.get("access-control-allow-methods") ?? "", /PUT/);
+
+    const read = await fetch(`${ctx.consoleBase}/api/servers`, {
+      headers: { origin: "http://127.0.0.1:3080" },
+    });
+    assert.equal(read.status, 200);
+    assert.equal(read.headers.get("access-control-allow-origin"), "http://127.0.0.1:3080");
+
+    const foreign = await fetch(`${ctx.consoleBase}/api/servers`, {
+      method: "OPTIONS",
+      headers: { origin: "https://evil.example", "access-control-request-method": "GET" },
+    });
+    assert.equal(foreign.status, 403);
+    assert.equal(foreign.headers.get("access-control-allow-origin"), null);
+  });
+
   it("rejects unknown servers and unknown routes", async () => {
     const unknown = await postJson(`${ctx.consoleBase}/api/servers/nope/exec`, { command: "true" });
     assert.equal(unknown.status, 404);

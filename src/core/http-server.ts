@@ -70,6 +70,55 @@ function safeEqual(provided: string, expected: string): boolean {
   return timingSafeEqual(providedBuffer, expectedBuffer);
 }
 
+/**
+ * Origins the console API accepts from a browser. DSH runs on another port, so
+ * its Web UI cannot call /api/* without these headers. Defaults to loopback
+ * origins; set SSH_MCP_CORS_ORIGINS to an explicit comma-separated list (or `*`).
+ */
+function corsOrigin(origin: string | undefined): string | undefined {
+  if (!origin) {
+    return undefined;
+  }
+
+  const configured = (process.env.SSH_MCP_CORS_ORIGINS || "").trim();
+  if (configured === "*") {
+    return origin;
+  }
+  if (configured) {
+    const allowed = configured.split(",").map((item) => item.trim()).filter(Boolean);
+    return allowed.includes(origin) ? origin : undefined;
+  }
+
+  try {
+    const url = new URL(origin);
+    if ((url.protocol === "http:" || url.protocol === "https:") &&
+        (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]")) {
+      return origin;
+    }
+  } catch {
+    return undefined;
+  }
+
+  return undefined;
+}
+
+function isApiPath(url: string | undefined): boolean {
+  return Boolean(url && (url === "/api" || url.startsWith("/api/") || url.startsWith("/api?")));
+}
+
+function applyCors(req: IncomingMessage, res: ServerResponse): void {
+  const origin = corsOrigin(typeof req.headers.origin === "string" ? req.headers.origin : undefined);
+  if (!origin) {
+    return;
+  }
+
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
+  res.setHeader("Access-Control-Max-Age", "600");
+}
+
 function writeJson(res: ServerResponse, status: number, body: unknown): void {
   if (res.headersSent || res.writableEnded) {
     return;
@@ -103,6 +152,18 @@ export class McpHttpServer {
 
   async listen(): Promise<string> {
     const httpServer = createServer((req, res) => {
+      if (isApiPath(req.url)) {
+        applyCors(req, res);
+        if (req.method === "OPTIONS") {
+          if (!res.getHeader("Access-Control-Allow-Origin")) {
+            res.writeHead(403, { "Content-Length": "0" });
+          } else {
+            res.writeHead(204);
+          }
+          res.end();
+          return;
+        }
+      }
       void this.handle(req, res);
     });
     this.server = httpServer;
