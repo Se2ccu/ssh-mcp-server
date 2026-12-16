@@ -530,9 +530,65 @@ async function runExec() {
   }
 }
 
+// ------------------------------------------------------------ listen settings
+
+async function openHttpSettings() {
+  try {
+    const settings = await api("api/settings/http");
+    $("h-host").value = settings.host;
+    $("h-port").value = settings.port;
+    $("h-error").classList.remove("show");
+    $("http-modal").hidden = false;
+  } catch (error) {
+    toast(error.message, "err");
+  }
+}
+
+function closeHttpSettings() {
+  $("http-modal").hidden = true;
+}
+
+async function saveHttpSettings(event) {
+  event.preventDefault();
+  const host = $("h-host").value.trim();
+  const port = Number($("h-port").value);
+  if (!host) {
+    $("h-error").textContent = "监听地址不能为空";
+    $("h-error").classList.add("show");
+    return;
+  }
+
+  const button = $("btn-http-save");
+  button.disabled = true;
+  try {
+    const result = await api("api/settings/http", {
+      method: "PUT",
+      body: JSON.stringify({ host, port }),
+    });
+    closeHttpSettings();
+    if (result.port !== Number(location.port)) {
+      toast(`已切换到 ${result.url}，请用新地址访问`, "ok");
+    } else {
+      toast("监听设置已保存，正在重载…", "ok");
+      setTimeout(() => location.reload(), 1200);
+    }
+  } catch (error) {
+    $("h-error").textContent = error.message;
+    $("h-error").classList.add("show");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // --------------------------------------------------------------------- init
 
 $("search").addEventListener("input", renderList);
+$("btn-http").addEventListener("click", () => void openHttpSettings());
+$("btn-http-cancel").addEventListener("click", closeHttpSettings);
+$("http-modal").addEventListener("click", (event) => {
+  if (event.target === $("http-modal")) closeHttpSettings();
+});
+$("http-form").addEventListener("submit", saveHttpSettings);
 $("btn-refresh").addEventListener("click", async () => {
   try {
     await loadServers();

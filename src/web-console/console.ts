@@ -45,6 +45,14 @@ export interface WebConsoleOptions {
   allowedHosts?: string[];
   /** Absolute path of --config-file; when present the console may write devices. */
   configFile?: string;
+  /** Re-bind the listener after the console changes host/port. */
+  reconfigure?: (
+    host: string,
+    port: number,
+    keepSocket?: import("node:net").Socket,
+  ) => Promise<{ host: string; port: number; url: string }>;
+  /** Persist the chosen host/port so the next start uses it. */
+  persistHttp?: (settings: { host: string; port: number }) => void;
 }
 
 interface ExecBody {
@@ -121,6 +129,11 @@ export class WebConsole {
     return this.options.config.path;
   }
 
+  /** Keep the DNS-rebinding allow-list in sync after a re-bind. */
+  public updateHosts(allowedHosts?: string[]): void {
+    this.options.allowedHosts = allowedHosts;
+  }
+
   /**
    * Handle a console request. Returns false when the URL belongs to another
    * handler of the same HTTP server (the MCP endpoint).
@@ -193,7 +206,11 @@ export class WebConsole {
       } else if (req.method === "POST") {
         await this.routeApiPost(req, res, relative);
       } else if (req.method === "PUT" || req.method === "PATCH") {
-        await this.updateDevice(req, res, relative);
+        if (relative === "/api/settings/http") {
+          await this.updateHttpSettings(req, res);
+        } else {
+          await this.updateDevice(req, res, relative);
+        }
       } else if (req.method === "DELETE") {
         await this.removeDevice(res, relative);
       } else {
@@ -213,6 +230,17 @@ export class WebConsole {
   private async routeApiGet(res: ServerResponse, url: URL, relative: string): Promise<void> {
     const manager = SSHConnectionManager.getInstance();
     const segments = this.segments(relative);
+
+    if (relative === "/api/settings/http") {
+      this.writeJson(res, 200, {
+        host: this.options.http.host,
+        port: this.options.http.port,
+        url: `http://${this.options.http.host}:${this.options.http.port}/`,
+        tokenEnabled: Boolean(this.options.http.token),
+        rebindable: Boolean(this.options.reconfigure),
+      });
+      return;
+    }
 
     if (relative === "/api/health") {
       const servers = manager.getAllServerInfos();
@@ -420,6 +448,67 @@ export class WebConsole {
       durationMs,
       startedAt: record.startedAt,
       ...(failure ? { error: failure } : {}),
+    });
+  }
+
+  private async updateHttpSettings(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    if (!this.options.reconfigure) {
+      throw new BadRequestError("listen settings cannot be changed in this process");
+    }
+
+    const body = (await this.readJson(req)) as { host?: unknown; port?: unknown };
+    const host = typeof body.host === "string" ? body.host.trim() : "";
+    if (!host || host.includes("://") || /[\s/]/.test(host)) {
+      throw new BadRequestError("host must be a hostname or IP address");
+    }
+    if (!/^[A-Za-z0-9.:\[\]-]+$/.test(host)) {
+      throw new BadRequestError("host contains unsupported characters");
+    }
+
+    const port = Number(body.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new BadRequestError("port must be an integer between 1 and 65535");
+    }
+
+    const reconfigure = this.options.reconfigure;
+    const persistHttp = this.options.persistHttp;
+    if (!reconfigure) {
+      throw new BadRequestError("listen settings cannot be changed in this process");
+    }
+
+    // Re-binding drops every connection, including this one, so answer first and
+    // apply the change right after the response has been flushed.
+    res.once("finish", () => {
+      setTimeout(() => {
+        void reconfigure(host, port)
+          .then((result) => {
+            this.options.http.host = result.host;
+            this.options.http.port = result.port;
+            try {
+              persistHttp?.({ host: result.host, port: result.port });
+            } catch (error) {
+              Logger.log(`Failed to persist listen settings: ${(error as Error).message}`, "error");
+            }
+            Logger.log(`HTTP listener moved to ${result.url}`);
+          })
+          .catch((error: unknown) => {
+            Logger.log(
+              `Failed to listen on ${host}:${port}: ${(error as Error).message}`,
+              "error",
+            );
+          });
+      }, 50);
+    });
+
+    this.writeJson(res, 200, {
+      host,
+      port,
+      url: `http://${host}:${port}/`,
+      tokenEnabled: Boolean(this.options.http.token),
+      applying: true,
     });
   }
 

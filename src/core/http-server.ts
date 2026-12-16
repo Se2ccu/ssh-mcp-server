@@ -142,15 +142,74 @@ export class McpHttpServer {
   private allowedHosts?: string[];
   private webConsole?: WebConsole;
   private closed = false;
+  private boundPort?: number;
 
   constructor(
     private readonly config: HttpListenConfig,
     private readonly createMcpServer: () => McpServer,
     private readonly webConfig?: WebConsoleConfig,
     private readonly configFile?: string,
+    private readonly hooks?: { persistHttp?: (settings: { host: string; port: number }) => void },
   ) {}
 
   async listen(): Promise<string> {
+    return this.bind();
+  }
+
+  /** Re-bind the listener after the console changes host/port. */
+  async reconfigure(
+    host: string,
+    port: number,
+    keepSocket?: Socket,
+  ): Promise<{ host: string; port: number; url: string }> {
+    const previous = { host: this.config.host, port: this.config.port };
+
+    await this.stopListener(keepSocket);
+    this.config.host = host;
+    this.config.port = port;
+
+    try {
+      const url = await this.bind();
+      return { host, port: this.boundPort ?? port, url };
+    } catch (error) {
+      this.config.host = previous.host;
+      this.config.port = previous.port;
+      await this.bind().catch(() => {});
+      throw error;
+    }
+  }
+
+  /**
+   * Stop accepting connections. The socket that carried the request asking for
+   * the change stays open so its response can still be written; every other
+   * connection is dropped because the listener is going away.
+   */
+  private async stopListener(keepSocket?: Socket): Promise<void> {
+    const httpServer = this.server;
+    this.closed = true;
+    if (httpServer) {
+      this.server = undefined;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 500);
+        httpServer.close(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    for (const socket of this.sockets) {
+      if (socket !== keepSocket) {
+        socket.destroy();
+      }
+    }
+    this.sockets.clear();
+    if (keepSocket) {
+      this.sockets.add(keepSocket);
+    }
+  }
+
+  private async bind(): Promise<string> {
+    this.closed = false;
     const httpServer = createServer((req, res) => {
       if (isApiPath(req.url)) {
         applyCors(req, res);
@@ -187,13 +246,22 @@ export class McpHttpServer {
           return;
         }
         this.allowedHosts = allowedHostHeaders(this.config.host, address.port);
+        this.boundPort = address.port;
+        // Port 0 means "let the OS choose"; report the chosen port afterwards.
+        this.config.port = address.port;
         if (this.webConfig?.enabled) {
-          this.webConsole = new WebConsole({
-            config: this.webConfig,
-            http: this.config,
-            allowedHosts: this.allowedHosts,
-            configFile: this.configFile,
-          });
+          if (this.webConsole) {
+            this.webConsole.updateHosts(this.allowedHosts);
+          } else {
+            this.webConsole = new WebConsole({
+              config: this.webConfig,
+              http: this.config,
+              allowedHosts: this.allowedHosts,
+              configFile: this.configFile,
+              reconfigure: (host, port) => this.reconfigure(host, port),
+              persistHttp: this.hooks?.persistHttp,
+            });
+          }
         }
         resolve();
       };

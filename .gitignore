@@ -29,3 +29,6 @@ docs
 
 # 本地部署配置（可能包含真实主机与密钥路径）
 servers.json
+
+# 运行时监听设置（控制台写入）
+http-settings.json

@@ -704,6 +704,8 @@ SSH_MCP_HTTP_PORT=3000
 SSH_MCP_CORS_ORIGINS=http://127.0.0.1:3080,http://localhost:3080   # browser origins (loopback origins are allowed by default)
 ```
 
+The bind address can also be changed from the console itself: **Listen settings** in the top bar takes `127.0.0.1`, `0.0.0.0`, or an external IP, and re-binds the listener in place (no process restart). The choice is written to `http-settings.json` next to the service and survives restarts. Enable the token before switching to `0.0.0.0`.
+
 `--web` implies `--mcp-transport http`, because the console needs the HTTP listener. Treat the page like the MCP endpoint: bind `127.0.0.1`, set a token, or put it behind an authenticating reverse proxy.
 
 ### ⚙️ Command Line Options Reference

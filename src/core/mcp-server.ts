@@ -5,6 +5,8 @@ import { CommandLineParser } from "../cli/command-line-parser.js";
 import { Logger } from "../utils/logger.js";
 import { registerAllTools } from "../tools/index.js";
 import { SERVER_CONFIG } from "../config/server.js";
+import { loadHttpSettings, saveHttpSettings } from "../config/http-settings.js";
+import path from "node:path";
 import { isLoopbackHost, McpHttpServer } from "./http-server.js";
 import type { ParsedArgs } from "../models/types.js";
 
@@ -151,11 +153,26 @@ export class SshMcpServer {
     this.registerShutdownHandlers(parsedArgs.mcpTransport);
 
     if (parsedArgs.mcpTransport === "http") {
+      // A host/port saved from the console wins over the environment default,
+      // so the choice survives a restart.
+      const httpSettingsFile =
+        process.env.SSH_MCP_HTTP_SETTINGS ||
+        path.join(
+          parsedArgs.configFile ? path.dirname(parsedArgs.configFile) : process.cwd(),
+          "http-settings.json",
+        );
+      const savedHttp = loadHttpSettings(httpSettingsFile);
+      if (savedHttp) {
+        parsedArgs.http.host = savedHttp.host;
+        parsedArgs.http.port = savedHttp.port;
+      }
+
       this.httpServer = new McpHttpServer(
         parsedArgs.http,
         () => this.createMcpServer(),
         parsedArgs.web,
         parsedArgs.configFile,
+        { persistHttp: (settings) => saveHttpSettings(httpSettingsFile, settings) },
       );
       const endpoint = await this.httpServer.listen();
       Logger.log(`MCP HTTP server listening on ${endpoint}`);

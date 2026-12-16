@@ -356,6 +356,40 @@ describe("web console", () => {
     assert.equal(foreign.headers.get("access-control-allow-origin"), null);
   });
 
+  it("exposes and changes the listen address without a restart", async () => {
+    const before = await getJson(`${ctx.consoleBase}/api/settings/http`);
+    assert.equal(before.status, 200);
+    assert.equal(before.json.rebindable, true);
+
+    const changed = await putJson(`${ctx.consoleBase}/api/settings/http`, {
+      host: "0.0.0.0",
+      port: before.json.port,
+    });
+    assert.equal(changed.status, 200, changed.text);
+    assert.equal(changed.json.applying, true);
+
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const health = await getJson(`http://127.0.0.1:${before.json.port}/api/health`);
+    assert.equal(health.status, 200, health.text);
+
+    const persisted = JSON.parse(fs.readFileSync(path.join(ctx.dir, "http-settings.json"), "utf8"));
+    assert.equal(persisted.host, "0.0.0.0");
+    assert.equal(persisted.port, before.json.port);
+
+    const invalidHost = await putJson(`${ctx.consoleBase}/api/settings/http`, {
+      host: "http://evil",
+      port: 1234,
+    });
+    assert.equal(invalidHost.status, 400, invalidHost.text);
+
+    const invalidPort = await putJson(`${ctx.consoleBase}/api/settings/http`, {
+      host: "127.0.0.1",
+      port: 70000,
+    });
+    assert.equal(invalidPort.status, 400, invalidPort.text);
+  });
+
   it("rejects unknown servers and unknown routes", async () => {
     const unknown = await postJson(`${ctx.consoleBase}/api/servers/nope/exec`, { command: "true" });
     assert.equal(unknown.status, 404);

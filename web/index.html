@@ -17,6 +17,7 @@
   <span class="spacer"></span>
   <span class="pill" id="health-pill"><span class="dot unknown"></span><span id="health-text">检测中…</span></span>
   <span class="pill" id="mcp-pill">MCP <code id="mcp-path">/mcp</code></span>
+  <button id="btn-http" class="ghost small">监听设置</button>
   <button id="btn-refresh" class="ghost small">刷新</button>
 </header>
 
@@ -167,6 +168,33 @@
     <div class="modal-foot">
       <button type="button" id="btn-cancel" class="ghost">取消</button>
       <button type="submit" id="btn-save" class="primary">保存</button>
+    </div>
+  </form>
+</div>
+
+
+<div id="http-modal" class="backdrop" hidden>
+  <form id="http-form" class="modal" style="width:min(480px,100%)">
+    <div class="modal-head">MCP 监听设置</div>
+    <div class="modal-body" style="grid-template-columns:1fr">
+      <label class="field">
+        <span>监听地址</span>
+        <input id="h-host" type="text" list="host-hints" placeholder="127.0.0.1" />
+        <datalist id="host-hints">
+          <option value="127.0.0.1"></option>
+          <option value="0.0.0.0"></option>
+        </datalist>
+      </label>
+      <label class="field">
+        <span>端口</span>
+        <input id="h-port" type="number" min="1" max="65535" />
+      </label>
+      <div class="hint">127.0.0.1 仅本机；0.0.0.0 或外部 IP 允许他人访问，此时请先启用令牌。保存后立即重载监听，无需重启进程。</div>
+      <div class="form-error" id="h-error"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="btn-http-cancel" class="ghost">取消</button>
+      <button type="submit" id="btn-http-save" class="primary">保存并重载</button>
     </div>
   </form>
 </div>
