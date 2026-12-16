@@ -1,0 +1,12 @@
+# SSH 设备管理：侧边栏面板 + 自带（或复用已有的）ssh-mcp-server 服务
+- insert:
+    - id: ssh-console
+      name: '@fangjunjie/ssh-mcp-server'
+
+    - id: ssh-mcp-client
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: ssh-devices
+        transport: streamable-http
+        url: http://127.0.0.1:3000/mcp
+        failOnStartupError: false

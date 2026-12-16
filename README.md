@@ -715,6 +715,16 @@ SSH_MCP_FRAME_ANCESTORS="'self' http://127.0.0.1:*"                # 允许 ifra
 
 `--web` 会自动把传输方式切到 `http`（控制台需要 HTTP 监听器，stdio 模式下不会启动）。由于页面本身就能执行远程命令，请像对待 MCP 端点一样对待它：绑定 `127.0.0.1`、设置令牌，或放在带认证的反向代理后面。
 
+### 🧩 DSH 插件
+
+本包同时是一个 DSH 插件：DSH 的 **Plugins → Add plugin** 选中本仓库目录即可（安装前先 `npm install && npm run build`）。
+
+- 侧边栏出现「SSH 设备」，主面板嵌入控制台；
+- 插件自带 `mcp-client` 行，装完即有 `mcp__ssh-devices__*` 工具；
+- Host 半会检查 `127.0.0.1:3000`：已有健康实例就复用，否则用本包 `build/index.js` 拉起，
+  数据目录默认 `~/.dsh/ssh-console/`（自动创建 `servers.json`）。
+- 插件固定使用 3000 端口；需要换端口请同时调整 `dsh/cordis.patch.yml` 中 mcp-client 的 URL。
+
 ### ⚙️ 命令行选项参考
 
 ```text

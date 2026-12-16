@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SSH 设备管理",
+    "description": "在设置页管理 SSH 设备：增删改、测试连接、执行命令并查看输出。",
+    "detail": "dsh/docs/DETAIL.md"
+  }
+}

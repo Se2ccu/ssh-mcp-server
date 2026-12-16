@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SSH devices",
+    "description": "Manage SSH devices from a settings page: add, edit and delete, test connections, run commands and read the output.",
+    "detail": "dsh/docs/DETAIL.md"
+  }
+}

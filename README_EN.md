@@ -709,6 +709,15 @@ The bind address can also be changed from the console itself: **Listen settings*
 
 `--web` implies `--mcp-transport http`, because the console needs the HTTP listener. Treat the page like the MCP endpoint: bind `127.0.0.1`, set a token, or put it behind an authenticating reverse proxy.
 
+### 🧩 DSH plugin
+
+The package is also a DSH plugin: in DSH, **Plugins → Add plugin**, pick this repository's directory after running `npm install && npm run build`.
+
+- Adds an **SSH devices** entry to the sidebar; the main panel embeds the console.
+- Ships its own `mcp-client` row, so `mcp__ssh-devices__*` tools appear on install.
+- The Host half probes `127.0.0.1:3000`: an existing healthy instance (systemd or manual) is reused; otherwise it spawns `build/index.js` with data in `~/.dsh/ssh-console/` (`servers.json` is created empty).
+- The plugin always uses port 3000; to move it, update the mcp-client URL in `dsh/cordis.patch.yml` as well.
+
 ### ⚙️ Command Line Options Reference
 
 ```text

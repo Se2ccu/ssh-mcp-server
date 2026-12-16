@@ -41,6 +41,27 @@
     "typescript": "^5.8.2"
   },
   "files": [
-    "build/**/*"
-  ]
+    "build/**/*",
+    "dsh/**/*"
+  ],
+  "exports": {
+    ".": "./dsh/index.js",
+    "./cli": "./build/index.js",
+    "./plugin": "./dsh/index.js",
+    "./client": "./dsh/client.js",
+    "./locale/*.json": "./dsh/locale/*.json",
+    "./icon": "./dsh/icon.svg"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./dsh/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
 }
